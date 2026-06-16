@@ -1,6 +1,43 @@
 const express = require("express");
+const jwt = require("jsonwebtoken");
+require("dotenv").config();
 
 const app = express();
+
+const PORT = process.env.PORT || 3006;
+const JWT_SECRET = process.env.JWT_SECRET;
+
+app.get("/token/admin", (req, res) => {
+  const token = jwt.sign(
+    {
+      userId: "1",
+      username: "admin",
+      role: "ADMIN",
+    },
+    JWT_SECRET,
+    {
+      expiresIn: "1h",
+    },
+  );
+
+  res.json({ token });
+});
+
+app.get("/token/user", (req, res) => {
+  const token = jwt.sign(
+    {
+      userId: "2",
+      username: "john",
+      role: "USER",
+    },
+    JWT_SECRET,
+    {
+      expiresIn: "1h",
+    },
+  );
+
+  res.json({ token });
+});
 
 app.get("/validate", (req, res) => {
   const authHeader = req.headers.authorization;
@@ -9,13 +46,41 @@ app.get("/validate", (req, res) => {
     return res.sendStatus(401);
   }
 
-  if (authHeader === "Bearer valid-token") {
-    return res.sendStatus(200);
-  }
+  try {
+    const token = authHeader.replace("Bearer ", "");
 
-  return res.sendStatus(401);
+    const decoded = jwt.verify(token, JWT_SECRET);
+
+    const role = decoded.role;
+
+    const requestedPath = req.headers["x-original-uri"];
+
+    const permissions = {
+      ADMIN: ["/users", "/products", "/orders"],
+
+      USER: ["/products"],
+    };
+
+    const allowedRoutes = permissions[role] || [];
+
+    const allowed = allowedRoutes.some((route) =>
+      requestedPath.startsWith(route),
+    );
+
+    if (!allowed) {
+      return res.sendStatus(403);
+    }
+
+    res.setHeader("X-User-Id", decoded.userId);
+
+    res.setHeader("X-User-Role", decoded.role);
+
+    return res.sendStatus(200);
+  } catch (error) {
+    return res.sendStatus(401);
+  }
 });
 
-app.listen(3006, () => {
-  console.log("Auth Service running on 3006");
+app.listen(PORT, () => {
+  console.log(`Auth Service running on ${PORT}`);
 });
